@@ -196,14 +196,8 @@
         if (mIdx === 12) {
             // Yearly Expense Chart (aggregates all months in the year)
             area.innerHTML = renderYearlyChart(yr);
-        } else if (mIdx === 11 && db.years[yr][11] && db.years[yr][11].isChartTab) {
-            // Handled via monthly view below if configured, but we use index 0-11 for months and index 12 for yearly chart. 
-            // Wait, the user requested: "In each month tab add a second tab that says 'chart'." 
-            // Let's adapt monthly view so that indices 0-11 are regular months, and we can handle month sub-views or render month + chart toggle.
         }
 
-        // Let's refine monthly view to include a sub-toggle for "Budget" vs "Chart" if needed, 
-        // or treat index 12 as the Yearly Expense Chart and handle monthly charts inside month view.
         renderMonthView(yr, mIdx);
     }
 
@@ -318,7 +312,7 @@
     }
 
     function editExp(cat, i, field, val) {
-        db.years[db.currentYear][db.currentMonth].expenses[cat][i][field] = val;
+        db.years[db.currentYear][db.currentMonth].expenses[cat][i][field] = field === 'amt' ? (val === '' ? '' : parseFloat(val)) : val;
         updateCalculations();
     }
 
@@ -376,21 +370,24 @@
             // Aggregate whole year
             for (let i = 0; i < 12; i++) {
                 if (db.years[yr][i]) {
-                    totalBal += db.years[yr][i].balance || 0;
-                    totalInc += (db.years[yr][i].incomeLog || []).reduce((a, b) => a + b, 0);
+                    const mInc = (db.years[yr][i].incomeLog || []).reduce((a, b) => a + b, 0);
+                    let mOut = 0;
                     db.years[yr][i].categories.forEach(cat => {
-                        totalOut += (db.years[yr][i].expenses[cat] || []).reduce((sum, item) => sum + (parseFloat(item.amt) || 0), 0);
+                        mOut += (db.years[yr][i].expenses[cat] || []).reduce((sum, item) => sum + (parseFloat(item.amt) || 0), 0);
                     });
+                    totalInc += mInc;
+                    totalOut += mOut;
+                    totalBal += (db.years[yr][i].balance || 0) - mOut;
                 }
             }
         } else {
             const mData = db.years[yr][mIdx];
             if (mData) {
-                totalBal = mData.balance || 0;
                 totalInc = (mData.incomeLog || []).reduce((a, b) => a + b, 0);
                 mData.categories.forEach(cat => {
                     totalOut += (mData.expenses[cat] || []).reduce((sum, item) => sum + (parseFloat(item.amt) || 0), 0);
                 });
+                totalBal = (mData.balance || 0) - totalOut;
             }
         }
 
@@ -445,8 +442,6 @@
             const percent = (val / grandTotal) * 100;
             const color = chartColors[idx % chartColors.length];
             
-            // SVG conic gradient approximation / slices using dasharray or simple circles
-            // Using standard SVG donut/pie slices or simpler representation
             svgSlices += `<circle cx="50" cy="50" r="40" fill="transparent" stroke="${color}" stroke-width="20" stroke-dasharray="${percent * 2.512} 251.2" stroke-dashoffset="${-cumulativePercent * 2.512}" />`;
             
             cumulativePercent += percent;
