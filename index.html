@@ -130,6 +130,30 @@
     if (!db.currentYear) db.currentYear = "2026";
     if (db.currentMonth === undefined) db.currentMonth = 0;
 
+    // Migrate January data to October 2026 if present and October is empty
+    function migrateJanuaryToOctober() {
+        if (!db.years["2026"]) return;
+        const janData = db.years["2026"][0];
+        const octData = db.years["2026"][9];
+        
+        const janHasData = janData && (janData.incomeLog.length > 0 || Object.values(janData.expenses).some(arr => arr.length > 0));
+        const octIsEmpty = !octData || (octData.incomeLog.length === 0 && Object.values(octData.expenses).every(arr => arr.length === 0));
+        
+        if (janHasData && octIsEmpty) {
+            db.years["2026"][9] = JSON.parse(JSON.stringify(janData));
+            db.years["2026"][0] = {
+                balance: 0,
+                incomeLog: [],
+                categories: [...defaultCategories],
+                expenses: {}
+            };
+            defaultCategories.forEach(cat => db.years["2026"][0].expenses[cat] = []);
+            saveToLocal();
+        }
+    }
+
+    migrateJanuaryToOctober();
+
     function init() {
         renderNavigation();
         loadActiveTab();
@@ -180,7 +204,6 @@
             };
             defaultCategories.forEach(cat => db.years[yr][mIdx].expenses[cat] = []);
         }
-        // Ensure custom categories have arrays
         db.years[yr][mIdx].categories.forEach(cat => {
             if (!db.years[yr][mIdx].expenses[cat]) db.years[yr][mIdx].expenses[cat] = [];
         });
@@ -194,7 +217,6 @@
         const area = document.getElementById('tabContentArea');
 
         if (mIdx === 12) {
-            // Yearly Expense Chart (aggregates all months in the year)
             area.innerHTML = renderYearlyChart(yr);
         }
 
@@ -346,54 +368,56 @@
 
     function updateCalculations() {
         const mData = db.years[db.currentYear][db.currentMonth];
-        let totalOut = 0;
         mData.categories.forEach(cat => {
             const items = mData.expenses[cat] || [];
             const sectionTotal = items.reduce((sum, item) => sum + (parseFloat(item.amt) || 0), 0);
             const totalEl = document.getElementById(`total-${cat}`);
             if (totalEl) totalEl.innerText = sectionTotal.toFixed(2);
-            totalOut += sectionTotal;
         });
         updateFooterTotals();
         saveToLocal();
+    }
+
+    function getYearMonthBalances(yr) {
+        if (!db.years[yr]) db.years[yr] = {};
+        let balances = [];
+        let runningBal = 0;
+        for (let i = 0; i < 12; i++) {
+            ensureMonthData(yr, i);
+            let mData = db.years[yr][i];
+            let mInc = (mData.incomeLog || []).reduce((a, b) => a + b, 0);
+            let mOut = 0;
+            mData.categories.forEach(cat => {
+                mOut += (mData.expenses[cat] || []).reduce((sum, item) => sum + (parseFloat(item.amt) || 0), 0);
+            });
+            let startBal = runningBal;
+            let endBal = startBal + mInc - mOut;
+            balances[i] = { startBal, mInc, mOut, endBal };
+            runningBal = endBal;
+        }
+        return balances;
     }
 
     function updateFooterTotals() {
         const yr = db.currentYear;
         const mIdx = db.currentMonth;
         
-        let totalBal = 0;
-        let totalInc = 0;
-        let totalOut = 0;
+        const balances = getYearMonthBalances(yr);
 
         if (mIdx === 12) {
-            // Aggregate whole year
-            for (let i = 0; i < 12; i++) {
-                if (db.years[yr][i]) {
-                    const mInc = (db.years[yr][i].incomeLog || []).reduce((a, b) => a + b, 0);
-                    let mOut = 0;
-                    db.years[yr][i].categories.forEach(cat => {
-                        mOut += (db.years[yr][i].expenses[cat] || []).reduce((sum, item) => sum + (parseFloat(item.amt) || 0), 0);
-                    });
-                    totalInc += mInc;
-                    totalOut += mOut;
-                    totalBal += (db.years[yr][i].balance || 0) - mOut;
-                }
-            }
+            let totalInc = balances.reduce((sum, b) => sum + b.mInc, 0);
+            let totalOut = balances.reduce((sum, b) => sum + b.mOut, 0);
+            let finalBal = balances[11].endBal;
+            
+            document.getElementById('sumBal').innerText = finalBal.toFixed(2);
+            document.getElementById('sumInc').innerText = totalInc.toFixed(2);
+            document.getElementById('sumOut').innerText = totalOut.toFixed(2);
         } else {
-            const mData = db.years[yr][mIdx];
-            if (mData) {
-                totalInc = (mData.incomeLog || []).reduce((a, b) => a + b, 0);
-                mData.categories.forEach(cat => {
-                    totalOut += (mData.expenses[cat] || []).reduce((sum, item) => sum + (parseFloat(item.amt) || 0), 0);
-                });
-                totalBal = (mData.balance || 0) - totalOut;
-            }
+            let currentB = balances[mIdx];
+            document.getElementById('sumBal').innerText = currentB.endBal.toFixed(2);
+            document.getElementById('sumInc').innerText = currentB.mInc.toFixed(2);
+            document.getElementById('sumOut').innerText = currentB.mOut.toFixed(2);
         }
-
-        document.getElementById('sumBal').innerText = totalBal.toFixed(2);
-        document.getElementById('sumInc').innerText = totalInc.toFixed(2);
-        document.getElementById('sumOut').innerText = totalOut.toFixed(2);
     }
 
     function calculateMonthCategoryTotals(yr, mIdx) {
@@ -433,7 +457,6 @@
             `;
         }
 
-        // Build SVG Pie Chart
         let cumulativePercent = 0;
         let svgSlices = '';
         let legendHtml = '';
