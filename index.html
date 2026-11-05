@@ -49,7 +49,7 @@
         
         input { 
             background: #111; border: 1px solid #444; color: white; padding: 10px; 
-            border-radius: 6px; width: calc(100% - 22px); margin-top: 5px; font-size: 16px; 
+            border-radius: 6px; box-sizing: border-box; width: 100%; margin-top: 5px; font-size: 16px; 
         }
         input:focus { border-color: var(--accent); outline: none; }
 
@@ -61,9 +61,10 @@
         
         .footer-summary { 
             position: fixed; bottom: 0; left: 0; right: 0; background: rgba(0,0,0,0.95); 
-            backdrop-filter: blur(10px); padding: 15px 20px; border-top: 1px solid var(--accent); z-index: 1000;
+            backdrop-filter: blur(10px); padding: 15px 10px; border-top: 1px solid var(--accent); z-index: 1000;
         }
-        .footer-inner { max-width: 800px; margin: auto; display: grid; grid-template-columns: 1fr 1fr 1fr; text-align: center; }
+        .footer-inner { max-width: 800px; margin: auto; display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; text-align: center; }
+        .footer-inner div { padding: 0 2px; }
         
         .security-bar { display: flex; justify-content: space-between; margin-bottom: 15px; font-size: 0.7em; }
         .security-bar button { background: #333; color: white; border: none; padding: 5px 10px; border-radius: 4px; cursor: pointer; }
@@ -73,6 +74,10 @@
         .pie-legend { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 15px; justify-content: center; }
         .legend-item { display: flex; align-items: center; gap: 5px; font-size: 0.85em; }
         .legend-color { width: 12px; height: 12px; border-radius: 3px; }
+
+        /* DEBT STYLING */
+        .debt-item { background: #222; border: 1px solid #444; padding: 10px; border-radius: 8px; margin-bottom: 10px; }
+        .btn-pay { background: var(--accent); color: black; border: none; padding: 10px; border-radius: 6px; font-weight: bold; cursor: pointer; margin-top: 5px; box-sizing: border-box; }
     </style>
 </head>
 <body>
@@ -106,16 +111,20 @@
 <div class="footer-summary">
     <div class="footer-inner">
         <div>
-            <span style="font-size: 0.7em; color: var(--accent);">TOTAL BALANCE</span>
-            <div style="font-size: 1.1em; font-weight: bold;">$<span id="sumBal">0.00</span></div>
+            <span style="font-size: 0.65em; color: #ff4444;">TOTAL DEBT</span>
+            <div style="font-size: 1.0em; font-weight: bold;">$<span id="sumDebt">0.00</span></div>
         </div>
         <div>
-            <span style="font-size: 0.7em; color: #2ecc71;">MONTHLY INCOME</span>
-            <div style="font-size: 1.1em; font-weight: bold;">$<span id="sumInc">0.00</span></div>
+            <span style="font-size: 0.65em; color: var(--accent);">TOTAL BALANCE</span>
+            <div style="font-size: 1.0em; font-weight: bold;">$<span id="sumBal">0.00</span></div>
         </div>
         <div>
-            <span style="font-size: 0.7em; color: #ff4444;">TOTAL OUTGOING</span>
-            <div style="font-size: 1.1em; font-weight: bold;">$<span id="sumOut">0.00</span></div>
+            <span style="font-size: 0.65em; color: #2ecc71;">MONTHLY INC.</span>
+            <div style="font-size: 1.0em; font-weight: bold;">$<span id="sumInc">0.00</span></div>
+        </div>
+        <div>
+            <span style="font-size: 0.65em; color: #ff4444;">TOTAL OUT</span>
+            <div style="font-size: 1.0em; font-weight: bold;">$<span id="sumOut">0.00</span></div>
         </div>
     </div>
 </div>
@@ -125,10 +134,11 @@
     const months = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC", "EXPENSE CHART"];
     const chartColors = ['#f39c12', '#3498db', '#e74c3c', '#2ecc71', '#9b59b6', '#1abc9c', '#e67e22', '#34495e', '#d35400', '#16a085'];
 
-    let db = JSON.parse(localStorage.getItem('budgetUpData')) || { years: { "2026": {} }, currentYear: "2026", currentMonth: 0 };
+    let db = JSON.parse(localStorage.getItem('budgetUpData')) || { years: { "2026": {} }, currentYear: "2026", currentMonth: 0, debts: [] };
     if (!db.years) db.years = { "2026": {} };
     if (!db.currentYear) db.currentYear = "2026";
     if (db.currentMonth === undefined) db.currentMonth = 0;
+    if (!db.debts) db.debts = [];
 
     // Migrate January data to October 2026 if present and October is empty
     function migrateJanuaryToOctober() {
@@ -136,4 +146,494 @@
         const janData = db.years["2026"][0];
         const octData = db.years["2026"][9];
         
-        const janHasData = janData && (janData.incomeLog.length > 0 || Object.values(janData.expenses).some(arr => arr.length
+        const janHasData = janData && (janData.incomeLog.length > 0 || Object.values(janData.expenses).some(arr => arr.length > 0));
+        const octIsEmpty = !octData || (octData.incomeLog.length === 0 && Object.values(octData.expenses).every(arr => arr.length === 0));
+        
+        if (janHasData && octIsEmpty) {
+            db.years["2026"][9] = JSON.parse(JSON.stringify(janData));
+            db.years["2026"][0] = {
+                balance: 0,
+                incomeLog: [],
+                categories: [...defaultCategories],
+                expenses: {}
+            };
+            defaultCategories.forEach(cat => db.years["2026"][0].expenses[cat] = []);
+            saveToLocal();
+        }
+    }
+
+    migrateJanuaryToOctober();
+
+    function init() {
+        renderNavigation();
+        loadActiveTab();
+    }
+
+    function renderNavigation() {
+        // Render Year Tabs
+        const years = Object.keys(db.years).sort();
+        let yearHtml = years.map(yr => 
+            `<button class="tab-btn ${yr === db.currentYear ? 'active' : ''}" onclick="switchYear('${yr}')">${yr}</button>`
+        ).join('');
+        yearHtml += `<button class="tab-btn tab-btn-add" onclick="addYear()">+ Year</button>`;
+        document.getElementById('yearTabs').innerHTML = yearHtml;
+
+        // Render Month Tabs for current year (+ 13th Chart tab)
+        document.getElementById('monthTabs').innerHTML = months.map((m, i) => 
+            `<button class="tab-btn ${i === db.currentMonth ? 'active' : ''}" onclick="switchMonth(${i})">${m}</button>`
+        ).join('');
+    }
+
+    function switchYear(yr) {
+        db.currentYear = yr;
+        if (!db.years[yr]) db.years[yr] = {};
+        renderNavigation();
+        loadActiveTab();
+    }
+
+    function switchMonth(idx) {
+        db.currentMonth = idx;
+        renderNavigation();
+        loadActiveTab();
+    }
+
+    function addYear() {
+        const years = Object.keys(db.years).map(Number);
+        const nextYear = (Math.max(...years, 2025) + 1).toString();
+        db.years[nextYear] = {};
+        switchYear(nextYear);
+    }
+
+    function ensureMonthData(yr, mIdx) {
+        if (!db.years[yr][mIdx]) {
+            db.years[yr][mIdx] = {
+                balance: 0,
+                incomeLog: [],
+                categories: [...defaultCategories],
+                expenses: {}
+            };
+            defaultCategories.forEach(cat => db.years[yr][mIdx].expenses[cat] = []);
+        }
+        db.years[yr][mIdx].categories.forEach(cat => {
+            if (!db.years[yr][mIdx].expenses[cat]) db.years[yr][mIdx].expenses[cat] = [];
+        });
+    }
+
+    function loadActiveTab() {
+        const yr = db.currentYear;
+        const mIdx = db.currentMonth;
+        ensureMonthData(yr, mIdx);
+
+        const area = document.getElementById('tabContentArea');
+
+        if (mIdx === 12) {
+            area.innerHTML = renderYearlyChart(yr);
+        }
+
+        renderMonthView(yr, mIdx);
+    }
+
+    function renderMonthView(yr, mIdx) {
+        if (mIdx === 12) {
+            document.getElementById('tabContentArea').innerHTML = renderYearlyChart(yr);
+            updateFooterTotals();
+            return;
+        }
+
+        const mData = db.years[yr][mIdx];
+        
+        let html = `
+            <!-- Income Section -->
+            <section class="card">
+                <h3 style="margin-top:0">Income Stream</h3>
+                <div style="display: grid; grid-template-columns: 1fr auto; gap: 10px;">
+                    <input type="number" id="incomeInput" placeholder="Enter amount (e.g. 50.00)">
+                    <button class="btn-action" onclick="addIncome()" style="margin-top: 5px;">Add Income</button>
+                </div>
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 10px;">
+                    <div style="font-size: 0.85em; color: #aaa;">
+                        Logged Entries this month: <span id="incomeCount">${mData.incomeLog.length}</span>
+                    </div>
+                    <button class="btn-action" onclick="setTotalIncome()" style="padding: 4px 8px; font-size: 0.8em; background: transparent; border: 1px dashed var(--accent); color: var(--accent);">Edit Total</button>
+                </div>
+            </section>
+
+            <!-- View Toggle inside Month -->
+            <div style="display: flex; gap: 10px; margin-bottom: 15px;">
+                <button class="tab-btn active" id="subBtnBudget" onclick="switchMonthSub('budget')">Budget Sheet</button>
+                <button class="tab-btn" id="subBtnChart" onclick="switchMonthSub('chart')">Month Chart</button>
+            </div>
+
+            <div id="monthSubContent"></div>
+        `;
+        document.getElementById('tabContentArea').innerHTML = html;
+        renderMonthSubContent();
+        updateFooterTotals();
+    }
+
+    let currentMonthSub = 'budget';
+    function switchMonthSub(sub) {
+        currentMonthSub = sub;
+        document.getElementById('subBtnBudget').classList.toggle('active', sub === 'budget');
+        document.getElementById('subBtnChart').classList.toggle('active', sub === 'chart');
+        renderMonthSubContent();
+    }
+
+    function renderMonthSubContent() {
+        const yr = db.currentYear;
+        const mIdx = db.currentMonth;
+        const mData = db.years[yr][mIdx];
+        const container = document.getElementById('monthSubContent');
+
+        if (currentMonthSub === 'chart') {
+            container.innerHTML = renderPieChartHTML(calculateMonthCategoryTotals(yr, mIdx), "Monthly Expense Distribution");
+            return;
+        }
+
+        // Budget Sheet View
+        let html = `
+            <div style="display: flex; justify-content: flex-end; margin-bottom: 10px;">
+                <button class="btn-action" onclick="promptAddCategory()" style="font-size: 0.8em; padding: 6px 12px;">+ Add Expense Section</button>
+            </div>
+            
+            <!-- GLOBAL DEBT TRACKER -->
+            <div class="card" style="border-color: #ff4444;">
+                <div class="section-header">
+                    <h3 style="margin:0; font-size: 1rem; color: #ff4444;">Debt Tracker</h3>
+                </div>
+                <div id="list-debts">
+                    ${db.debts.map((debt, i) => `
+                        <div class="debt-item">
+                            <div style="display: flex; gap: 8px; align-items: center;">
+                                <input type="text" style="margin:0; flex: 2;" value="${debt.name}" onchange="editDebt(${i}, 'name', this.value)" placeholder="Debt Name">
+                                <input type="number" style="margin:0; flex: 1;" value="${debt.amount}" onchange="editDebt(${i}, 'amount', this.value)" placeholder="Owing">
+                                <button onclick="deleteDebt(${i})" style="background:none; border:none; color:#ff4444; cursor:pointer; padding: 0 5px; font-size: 1.2em;">✕</button>
+                            </div>
+                            <div style="display: flex; gap: 8px; align-items: center; margin-top: 8px;">
+                                <input type="number" style="margin:0; flex: 1;" id="pay-amt-${i}" placeholder="Payment amt">
+                                <button class="btn-pay" style="margin:0; flex: 1;" onclick="makeDebtPayment(${i})">Make Payment</button>
+                            </div>
+                        </div>
+                    `).join('')}
+                </div>
+                <button class="btn-add" onclick="addDebt()" style="border-color: #ff4444; color: #ff4444;">+ ADD DEBT</button>
+            </div>
+
+            <div id="expenseSections">
+        `;
+
+        mData.categories.forEach(cat => {
+            const items = mData.expenses[cat] || [];
+            html += `
+                <div class="card">
+                    <div class="section-header">
+                        <h3 style="margin:0; font-size: 1rem;">${cat}</h3>
+                        <button onclick="removeCategory('${cat}')" style="background:none; border:none; color:#ff4444; cursor:pointer; font-size:0.9em;" title="Remove Section">🗑️ Remove</button>
+                    </div>
+                    <div id="list-${cat}">
+                        ${items.map((exp, i) => `
+                            <div class="purchase-row">
+                                <input type="text" style="margin:0;" value="${exp.name}" onchange="editExp('${cat}',${i}, 'name', this.value)" placeholder="Item">
+                                <input type="number" style="margin:0;" value="${exp.amt}" onchange="editExp('${cat}',${i}, 'amt', this.value)" placeholder="0.00">
+                                <button onclick="deleteExp('${cat}',${i})" style="background:none; border:none; color:#ff4444; cursor:pointer">✕</button>
+                            </div>
+                        `).join('')}
+                    </div>
+                    <button class="btn-add" onclick="addPurchase('${cat}')">+ ADD TO ${cat.toUpperCase()}</button>
+                    <div class="total-box">Section Total: $<span id="total-${cat}">0.00</span></div>
+                </div>
+            `;
+        });
+
+        html += `</div>`;
+        container.innerHTML = html;
+        updateCalculations();
+    }
+
+    // --- DEBT FUNCTIONS ---
+    function addDebt() {
+        db.debts.push({name: '', amount: ''});
+        renderMonthSubContent();
+    }
+
+    function editDebt(i, field, val) {
+        db.debts[i][field] = field === 'amount' ? (val === '' ? '' : parseFloat(val)) : val;
+        updateFooterTotals();
+        saveToLocal();
+    }
+
+    function deleteDebt(i) {
+        if (confirm("Are you sure you want to remove this debt entirely?")) {
+            db.debts.splice(i, 1);
+            renderMonthSubContent();
+            updateFooterTotals();
+            saveToLocal();
+        }
+    }
+
+    function makeDebtPayment(i) {
+        const payInput = document.getElementById(`pay-amt-${i}`);
+        const payVal = parseFloat(payInput.value);
+        
+        if (isNaN(payVal) || payVal <= 0) {
+            alert("Please enter a valid payment amount.");
+            return;
+        }
+
+        // Deduct from debt total
+        db.debts[i].amount = (parseFloat(db.debts[i].amount) || 0) - payVal;
+        if (db.debts[i].amount < 0) db.debts[i].amount = 0; // Prevent negative debt
+
+        // Add to current month expenses
+        const mData = db.years[db.currentYear][db.currentMonth];
+        
+        if (!mData.categories.includes("Debt Payments")) {
+            mData.categories.push("Debt Payments");
+            mData.expenses["Debt Payments"] = [];
+        }
+
+        const debtName = db.debts[i].name || "Unnamed Debt";
+        mData.expenses["Debt Payments"].push({ name: `${debtName} Payment`, amt: payVal });
+
+        payInput.value = '';
+        renderMonthSubContent(); 
+        updateCalculations();
+    }
+    // ----------------------
+
+    function addIncome() {
+        const input = document.getElementById('incomeInput');
+        const val = parseFloat(input.value);
+        if (isNaN(val) || val <= 0) return;
+
+        const mData = db.years[db.currentYear][db.currentMonth];
+        mData.balance += val;
+        mData.incomeLog.push(val);
+        input.value = '';
+        
+        document.getElementById('incomeCount').innerText = mData.incomeLog.length;
+        updateFooterTotals();
+        saveToLocal();
+    }
+
+    function setTotalIncome() {
+        const mData = db.years[db.currentYear][db.currentMonth];
+        const currentTotal = (mData.incomeLog || []).reduce((a, b) => a + b, 0);
+        
+        const newVal = prompt("Set absolute total income for this month (this will consolidate any existing entries):", currentTotal.toFixed(2));
+        
+        if (newVal !== null) {
+            const parsedVal = parseFloat(newVal);
+            if (!isNaN(parsedVal) && parsedVal >= 0) {
+                mData.incomeLog = [parsedVal];
+                mData.balance = parsedVal;
+                renderMonthView(db.currentYear, db.currentMonth);
+                saveToLocal();
+            } else {
+                alert("Please enter a valid positive number.");
+            }
+        }
+    }
+
+    function addPurchase(cat) {
+        db.years[db.currentYear][db.currentMonth].expenses[cat].push({name: '', amt: ''});
+        renderMonthSubContent();
+    }
+
+    function editExp(cat, i, field, val) {
+        db.years[db.currentYear][db.currentMonth].expenses[cat][i][field] = field === 'amt' ? (val === '' ? '' : parseFloat(val)) : val;
+        updateCalculations();
+    }
+
+    function deleteExp(cat, i) {
+        db.years[db.currentYear][db.currentMonth].expenses[cat].splice(i, 1);
+        renderMonthSubContent();
+    }
+
+    function promptAddCategory() {
+        const catName = prompt("Enter new expense section name:");
+        if (!catName || !catName.trim()) return;
+        const cleanName = catName.trim();
+        const mData = db.years[db.currentYear][db.currentMonth];
+        if (mData.categories.includes(cleanName)) {
+            alert("Section already exists!");
+            return;
+        }
+        mData.categories.push(cleanName);
+        if (!mData.expenses[cleanName]) mData.expenses[cleanName] = [];
+        renderMonthSubContent();
+    }
+
+    function removeCategory(cat) {
+        if (confirm(`Are you sure you want to remove the "${cat}" section?`)) {
+            const mData = db.years[db.currentYear][db.currentMonth];
+            mData.categories = mData.categories.filter(c => c !== cat);
+            delete mData.expenses[cat];
+            renderMonthSubContent();
+        }
+    }
+
+    function updateCalculations() {
+        const mData = db.years[db.currentYear][db.currentMonth];
+        mData.categories.forEach(cat => {
+            const items = mData.expenses[cat] || [];
+            const sectionTotal = items.reduce((sum, item) => sum + (parseFloat(item.amt) || 0), 0);
+            const totalEl = document.getElementById(`total-${cat}`);
+            if (totalEl) totalEl.innerText = sectionTotal.toFixed(2);
+        });
+        updateFooterTotals();
+        saveToLocal();
+    }
+
+    function getYearMonthBalances(yr) {
+        if (!db.years[yr]) db.years[yr] = {};
+        let balances = [];
+        let runningBal = 0;
+        for (let i = 0; i < 12; i++) {
+            ensureMonthData(yr, i);
+            let mData = db.years[yr][i];
+            let mInc = (mData.incomeLog || []).reduce((a, b) => a + b, 0);
+            let mOut = 0;
+            mData.categories.forEach(cat => {
+                mOut += (mData.expenses[cat] || []).reduce((sum, item) => sum + (parseFloat(item.amt) || 0), 0);
+            });
+            let startBal = runningBal;
+            let endBal = startBal + mInc - mOut;
+            balances[i] = { startBal, mInc, mOut, endBal };
+            runningBal = endBal;
+        }
+        return balances;
+    }
+
+    function updateFooterTotals() {
+        const yr = db.currentYear;
+        const mIdx = db.currentMonth;
+        
+        const balances = getYearMonthBalances(yr);
+        
+        // Calculate Global Debt
+        const totalDebt = db.debts.reduce((sum, d) => sum + (parseFloat(d.amount) || 0), 0);
+        document.getElementById('sumDebt').innerText = totalDebt.toFixed(2);
+
+        if (mIdx === 12) {
+            let totalInc = balances.reduce((sum, b) => sum + b.mInc, 0);
+            let totalOut = balances.reduce((sum, b) => sum + b.mOut, 0);
+            let finalBal = balances[11].endBal;
+            
+            document.getElementById('sumBal').innerText = finalBal.toFixed(2);
+            document.getElementById('sumInc').innerText = totalInc.toFixed(2);
+            document.getElementById('sumOut').innerText = totalOut.toFixed(2);
+        } else {
+            let currentB = balances[mIdx];
+            document.getElementById('sumBal').innerText = currentB.endBal.toFixed(2);
+            document.getElementById('sumInc').innerText = currentB.mInc.toFixed(2);
+            document.getElementById('sumOut').innerText = currentB.mOut.toFixed(2);
+        }
+    }
+
+    function calculateMonthCategoryTotals(yr, mIdx) {
+        const mData = db.years[yr][mIdx];
+        const totals = {};
+        if (!mData) return totals;
+        mData.categories.forEach(cat => {
+            totals[cat] = (mData.expenses[cat] || []).reduce((sum, item) => sum + (parseFloat(item.amt) || 0), 0);
+        });
+        return totals;
+    }
+
+    function calculateYearCategoryTotals(yr) {
+        const totals = {};
+        for (let i = 0; i < 12; i++) {
+            const mData = db.years[yr][i];
+            if (mData) {
+                mData.categories.forEach(cat => {
+                    const catSum = (mData.expenses[cat] || []).reduce((sum, item) => sum + (parseFloat(item.amt) || 0), 0);
+                    totals[cat] = (totals[cat] || 0) + catSum;
+                });
+            }
+        }
+        return totals;
+    }
+
+    function renderPieChartHTML(catTotals, title) {
+        const entries = Object.entries(catTotals).filter(([_, val]) => val > 0);
+        const grandTotal = entries.reduce((acc, [_, val]) => acc + val, 0);
+
+        if (grandTotal === 0) {
+            return `
+                <div class="card chart-container">
+                    <h3>${title}</h3>
+                    <p style="color: #aaa; margin-top: 20px;">No expense data recorded yet.</p>
+                </div>
+            `;
+        }
+
+        let cumulativePercent = 0;
+        let svgSlices = '';
+        let legendHtml = '';
+
+        entries.forEach(([cat, val], idx) => {
+            const percent = (val / grandTotal) * 100;
+            const color = chartColors[idx % chartColors.length];
+            
+            svgSlices += `<circle cx="50" cy="50" r="40" fill="transparent" stroke="${color}" stroke-width="20" stroke-dasharray="${percent * 2.512} 251.2" stroke-dashoffset="${-cumulativePercent * 2.512}" />`;
+            
+            cumulativePercent += percent;
+
+            legendHtml += `
+                <div class="legend-item">
+                    <div class="legend-color" style="background: ${color};"></div>
+                    <span>${cat}: $${val.toFixed(2)} (${percent.toFixed(1)}%)</span>
+                </div>
+            `;
+        });
+
+        return `
+            <div class="card chart-container">
+                <h3 style="margin-top:0">${title}</h3>
+                <div style="position: relative; width: 180px; height: 180px; margin: 10px 0;">
+                    <svg viewBox="0 0 100 100" style="transform: rotate(-90deg); width: 100%; height: 100%;">
+                        ${svgSlices}
+                    </svg>
+                    <div style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); text-align: center; font-size: 0.8em; color: #aaa;">
+                        Total<br><strong>$${grandTotal.toFixed(2)}</strong>
+                    </div>
+                </div>
+                <div class="pie-legend">
+                    ${legendHtml}
+                </div>
+            </div>
+        `;
+    }
+
+    function renderYearlyChart(yr) {
+        const totals = calculateYearCategoryTotals(yr);
+        return renderPieChartHTML(totals, `Yearly Expense Distribution (${yr})`);
+    }
+
+    function saveToLocal() { localStorage.setItem('budgetUpData', JSON.stringify(db)); }
+
+    function exportData() {
+        const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(db));
+        const a = document.createElement('a');
+        a.href = dataStr; a.download = "budget_backup.json"; a.click();
+    }
+
+    function importData() {
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.onchange = e => {
+            const reader = new FileReader();
+            reader.onload = ev => { 
+                db = JSON.parse(ev.target.result); 
+                init();
+            };
+            reader.readAsText(e.target.files[0]);
+        };
+        input.click();
+    }
+
+    init();
+</script>
+</body>
+</html>
