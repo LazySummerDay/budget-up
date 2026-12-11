@@ -117,6 +117,7 @@
         <div>
             <span style="font-size: 0.65em; color: var(--accent);">TOTAL BALANCE</span>
             <div style="font-size: 1.0em; font-weight: bold;">$<span id="sumBal">0.00</span></div>
+            <button onclick="changeTotalBalance()" style="margin-top: 3px; padding: 2px 6px; font-size: 0.6em; background: transparent; border: 1px dashed var(--accent); color: var(--accent); border-radius: 4px; cursor: pointer;">Change Total Balance</button>
         </div>
         <div>
             <span style="font-size: 0.65em; color: #2ecc71;">MONTHLY INC.</span>
@@ -431,6 +432,30 @@
                 saveToLocal();
             } else {
                 alert("Please enter a valid positive number.");
+            }
+        }
+    }
+
+    function changeTotalBalance() {
+        const yr = db.currentYear;
+        const mIdx = db.currentMonth === 12 ? 11 : db.currentMonth;
+        const balances = getYearMonthBalances(yr);
+        const currentBal = balances[mIdx].endBal;
+
+        const newVal = prompt("Set new Total Balance:", currentBal.toFixed(2));
+
+        if (newVal !== null) {
+            const parsedVal = parseFloat(newVal);
+            if (!isNaN(parsedVal)) {
+                const mData = db.years[yr][mIdx];
+                const diff = parsedVal - currentBal;
+                const currentInc = (mData.incomeLog || []).reduce((a, b) => a + b, 0);
+                mData.incomeLog = [currentInc + diff];
+                mData.balance = currentInc + diff;
+                renderMonthView(yr, db.currentMonth);
+                saveToLocal();
+            } else {
+                alert("Please enter a valid number.");
             }
         }
     }
